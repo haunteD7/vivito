@@ -77,7 +77,7 @@ describe('Vivito REST API with PostgreSQL', () => {
       .overrideProvider(DataSource)
       .useValue(db)
       // Test business failures independently of per-IP request budgets.
-      .overrideGuard(ThrottlerGuard)
+      .overrideProvider(ThrottlerGuard)
       .useValue({ canActivate: () => true })
       .compile();
     app = module.createNestApplication();
@@ -634,5 +634,260 @@ describe('Vivito REST API with PostgreSQL', () => {
     } finally {
       spy.mockRestore();
     }
+  });
+  describe('Stage 4: route failures and horizontal access', () => {
+    const protectedRoutes = [
+      ['post', '/auth/logout'],
+      ['get', '/auth/sessions'],
+      ['delete', '/auth/sessions/:id'],
+      ['get', '/users/me'],
+      ['patch', '/users/me'],
+      ['delete', '/users/me'],
+      ['get', '/users'],
+      ['get', '/users/:id'],
+      ['post', '/categories'],
+      ['patch', '/categories/:id'],
+      ['delete', '/categories/:id'],
+      ['get', '/listings/mine'],
+      ['post', '/listings'],
+      ['patch', '/listings/:id'],
+      ['patch', '/listings/:id/status'],
+      ['delete', '/listings/:id'],
+      ['get', '/admin/listings'],
+      ['get', '/favorites'],
+      ['put', '/favorites/:id'],
+      ['delete', '/favorites/:id'],
+    ] as const;
+    it.each(protectedRoutes)(
+      '%s %s rejects guests before processing input',
+      async (method, path) => {
+        await api()
+          [method](`/api/v1${path.replace(':id', randomUUID())}`)
+          .expect(401);
+      },
+    );
+    const adminRoutes = [
+      ['get', '/users'],
+      ['get', '/users/:id'],
+      ['get', '/admin/listings'],
+      ['post', '/categories'],
+      ['patch', '/categories/:id'],
+      ['delete', '/categories/:id'],
+    ] as const;
+    it.each(adminRoutes)(
+      '%s %s rejects a regular user',
+      async (method, path) => {
+        await api()
+          [method](`/api/v1${path.replace(':id', randomUUID())}`)
+          .set('Authorization', auth(other))
+          .expect(403);
+      },
+    );
+    const uuidRoutes = [
+      ['delete', '/auth/sessions/:id'],
+      ['get', '/users/:id'],
+      ['get', '/categories/:id'],
+      ['patch', '/categories/:id'],
+      ['delete', '/categories/:id'],
+      ['get', '/listings/:id'],
+      ['patch', '/listings/:id'],
+      ['patch', '/listings/:id/status'],
+      ['delete', '/listings/:id'],
+      ['put', '/favorites/:id'],
+      ['delete', '/favorites/:id'],
+    ] as const;
+    it.each(uuidRoutes)('%s %s validates UUIDs', async (method, path) => {
+      await api()
+        [method](`/api/v1${path.replace(':id', 'not-a-uuid')}`)
+        .set('Authorization', auth(admin))
+        .expect(400);
+    });
+    it.each([
+      ['get', '/users/:id'],
+      ['get', '/categories/:id'],
+      ['patch', '/categories/:id'],
+      ['delete', '/categories/:id'],
+      ['get', '/listings/:id'],
+      ['patch', '/listings/:id'],
+      ['patch', '/listings/:id/status'],
+      ['delete', '/listings/:id'],
+      ['delete', '/auth/sessions/:id'],
+      ['put', '/favorites/:id'],
+    ] as const)('%s %s handles absent resources', async (method, path) => {
+      const req = api()
+        [method](`/api/v1${path.replace(':id', randomUUID())}`)
+        .set('Authorization', auth(admin));
+      if (method === 'patch')
+        req.send(
+          path.includes('/status')
+            ? { status: 'PUBLISHED' }
+            : path.includes('categories')
+              ? { name: 'Valid name' }
+              : { title: 'Valid title' },
+        );
+      await req.expect(404);
+    });
+    it('rejects all foreign draft mutations, including status and deletion', async () => {
+      const id = await draft();
+      await status(id, 'PUBLISHED', other).expect(404);
+      await api()
+        .delete(`/api/v1/listings/${id}`)
+        .set('Authorization', auth(other))
+        .expect(404);
+      await api()
+        .put(`/api/v1/favorites/${id}`)
+        .set('Authorization', auth(other))
+        .expect(404);
+      await api()
+        .delete(`/api/v1/listings/${id}`)
+        .set('Authorization', auth(owner))
+        .expect(204)
+        .expect('');
+    });
+    it.each([
+      { sellerId: 'injected' },
+      { status: 'PUBLISHED' },
+      { id: 'injected' },
+      { createdAt: '2020-01-01' },
+      { priceMinor: -1 },
+      { priceMinor: 100000000001 },
+      { priceMinor: 1.5 },
+      { priceMinor: '100' },
+      { title: '   ' },
+      { description: null },
+      {},
+    ])('rejects listing PATCH injection/invalid input: %j', async (body) => {
+      await api()
+        .patch(`/api/v1/listings/${listingId}`)
+        .set('Authorization', auth(owner))
+        .send(body)
+        .expect(400);
+    });
+    it.each(['/listings/mine', '/admin/listings', '/users', '/favorites'])(
+      'validates pagination on %s',
+      async (path) => {
+        await api()
+          .get(`/api/v1${path}?page=0&limit=101`)
+          .set('Authorization', auth(admin))
+          .expect(400);
+      },
+    );
+    it('does not accept a JWT as refresh or reveal validation input secrets', async () => {
+      await api()
+        .post('/api/v1/auth/refresh')
+        .send({ refreshToken: owner.accessToken })
+        .expect(401);
+      await api()
+        .post('/api/v1/auth/refresh')
+        .send({ refreshToken: 'a'.repeat(43) })
+        .expect(401);
+      const secret = 'do-not-echo-this-password';
+      const res = await api()
+        .post('/api/v1/auth/register')
+        .send({ email: secret, password: secret, displayName: null })
+        .expect(400);
+      expect(JSON.stringify(res.body)).not.toContain(secret);
+      expect(Array.isArray((res.body as { details: unknown }).details)).toBe(
+        true,
+      );
+      expect(res.body).toMatchObject({
+        statusCode: 400,
+        code: 'VALIDATION_ERROR',
+      });
+    });
+    it('enforces current roles immediately, including demotion with an old JWT', async () => {
+      const account = await register('Role changes');
+      await db
+        .getRepository(User)
+        .update(account.user.id, { role: UserRole.ADMIN });
+      await api()
+        .get('/api/v1/users')
+        .set('Authorization', auth(account))
+        .expect(200);
+      await db
+        .getRepository(User)
+        .update(account.user.id, { role: UserRole.USER });
+      await api()
+        .get('/api/v1/users')
+        .set('Authorization', auth(account))
+        .expect(403);
+    });
+    it('handles concurrent registration without leaving an orphan session', async () => {
+      const email = `race-${randomUUID()}@example.test`;
+      const responses = await Promise.all(
+        [email, email.toUpperCase()].map((value) =>
+          api()
+            .post('/api/v1/auth/register')
+            .send({ email: value, password, displayName: 'Race user' }),
+        ),
+      );
+      expect(responses.map((res) => res.status).sort()).toEqual([201, 409]);
+      const user = await db.getRepository(User).findOneByOrFail({ email });
+      expect(
+        await db.getRepository(AuthSession).countBy({ userId: user.id }),
+      ).toBe(1);
+    });
+    it('serializes concurrent HTTP administrator deletions, preserving one admin', async () => {
+      const first = await register('Concurrent admin one');
+      const second = await register('Concurrent admin two');
+      // Remove the fixture admin role temporarily to exercise the last-admin rule.
+      await db
+        .getRepository(User)
+        .update([first.user.id, second.user.id], { role: UserRole.ADMIN });
+      await db
+        .getRepository(User)
+        .update(admin.user.id, { role: UserRole.USER });
+      try {
+        const responses = await Promise.all(
+          [first, second].map((account) =>
+            api()
+              .delete('/api/v1/users/me')
+              .set('Authorization', auth(account))
+              .send({ password }),
+          ),
+        );
+        expect(responses.map((res) => res.status).sort()).toEqual([204, 409]);
+        expect(
+          await db.getRepository(User).countBy({ role: UserRole.ADMIN }),
+        ).toBe(1);
+      } finally {
+        await db
+          .getRepository(User)
+          .update(admin.user.id, { role: UserRole.ADMIN });
+      }
+    });
+    it('rejects malformed JSON and over-limit JSON/form bodies with safe HTTP errors', async () => {
+      await api()
+        .post('/api/v1/auth/login')
+        .set('Content-Type', 'application/json')
+        .send('{"password":')
+        .expect(400);
+      for (const contentType of [
+        'application/json',
+        'application/x-www-form-urlencoded',
+      ]) {
+        const body =
+          contentType === 'application/json'
+            ? JSON.stringify({ password: 'x'.repeat(110000) })
+            : `password=${'x'.repeat(110000)}`;
+        const res = await api()
+          .post('/api/v1/auth/login')
+          .set('Content-Type', contentType)
+          .send(body)
+          .expect(413);
+        expect(res.body).toMatchObject({
+          statusCode: 413,
+          code: 'PAYLOAD_TOO_LARGE',
+        });
+        expect(JSON.stringify(res.body)).not.toContain('xxxxx');
+      }
+    });
+    it('returns Helmet headers and hides framework identification', async () => {
+      const res = await api().get('/api/v1/health').expect(200);
+      expect(res.headers['x-content-type-options']).toBe('nosniff');
+      expect(res.headers['x-frame-options']).toBe('SAMEORIGIN');
+      expect(res.headers['content-security-policy']).toBeDefined();
+      expect(res.headers['x-powered-by']).toBeUndefined();
+    });
   });
 });
