@@ -1,0 +1,22 @@
+{
+  "rootDir": "..",
+  "testMatch": ["<rootDir>/test/integration/**/*.integration-spec.ts"],
+  "transform": {
+    "^.+\\.ts$": [
+      "ts-jest",
+      {
+        "tsconfig": "tsconfig.json"
+      }
+    ]
+  },
+  "testEnvironment": "node",
+  "clearMocks": true,
+  "testTimeout": 120000,
+  "coverageDirectory": "<rootDir>/coverage/integration",
+  "collectCoverageFrom": [
+    "src/modules/**/postgres-*.repository.ts",
+    "src/database/paginate.ts",
+    "src/database/seeds/categories.ts"
+  ],
+  "modulePathIgnorePatterns": ["<rootDir>/.claude/worktrees/"]
+}

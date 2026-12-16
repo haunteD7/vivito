@@ -1,5 +1,6 @@
 import { Test } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
+import { DataSource } from 'typeorm';
 
 describe('AppModule scaffold', () => {
   const previous = { ...process.env };
@@ -17,7 +18,10 @@ describe('AppModule scaffold', () => {
     const { AppModule } = await import('./app.module');
     const module = await Test.createTestingModule({
       imports: [AppModule],
-    }).compile();
+    })
+      .overrideProvider(DataSource)
+      .useValue({})
+      .compile();
     try {
       const config = module.get(ConfigService);
       expect(config.get<number>('app.port')).toBe(3456);

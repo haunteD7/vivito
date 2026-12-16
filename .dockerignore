@@ -1,0 +1,11 @@
+.git
+.claude
+.env
+.env.*
+!.env.example
+node_modules
+dist
+coverage
+docs
+IMP_LOG.md
+*.log

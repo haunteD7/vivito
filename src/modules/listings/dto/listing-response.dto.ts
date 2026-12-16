@@ -1,19 +1,32 @@
+import { ApiProperty } from '@nestjs/swagger';
 import type { Listing } from '../entities/listing.entity';
-import type { ListingStatus } from '../entities/listing-status.enum';
+import { ListingStatus } from '../entities/listing-status.enum';
 import { SellerResponseDto } from '../../users/dto/user-response.dto';
 
 export class ListingResponseDto {
+  @ApiProperty({ type: () => String })
   id!: string;
+  @ApiProperty({ type: () => SellerResponseDto })
   seller!: SellerResponseDto;
+  @ApiProperty({ type: () => String })
   categoryId!: string;
+  @ApiProperty({ type: () => String })
   title!: string;
+  @ApiProperty({ type: () => String })
   description!: string;
+  @ApiProperty({ type: () => Number })
   priceMinor!: number;
+  @ApiProperty({ enum: ['RUB'], type: String })
   currency!: 'RUB';
+  @ApiProperty({ type: () => String })
   city!: string;
+  @ApiProperty({ enum: ListingStatus })
   status!: ListingStatus;
+  @ApiProperty({ type: () => Date, nullable: true })
   publishedAt!: Date | null;
+  @ApiProperty({ type: () => Date })
   createdAt!: Date;
+  @ApiProperty({ type: () => Date })
   updatedAt!: Date;
 
   // Caller must load the seller and enforce visibility before mapping.

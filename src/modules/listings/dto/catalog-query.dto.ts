@@ -1,3 +1,4 @@
+import { ApiProperty } from '@nestjs/swagger';
 import {
   IsEnum,
   IsInt,
@@ -39,31 +40,58 @@ function ValidPriceRange(): PropertyDecorator {
 }
 
 export class CatalogQueryDto extends PaginationDto {
+  @ApiProperty({
+    type: () => String,
+    required: false,
+    minLength: 1,
+    maxLength: 200,
+  })
   @ValidateIf((_o, value: unknown) => value !== undefined)
   @Trim()
   @IsString()
   @Length(1, 200)
   search?: string;
+  @ApiProperty({ type: () => String, required: false, format: 'uuid' })
   @ValidateIf((_o, value: unknown) => value !== undefined)
   @IsUUID()
   categoryId?: string;
+  @ApiProperty({
+    type: () => String,
+    required: false,
+    minLength: 2,
+    maxLength: 100,
+  })
   @ValidateIf((_o, value: unknown) => value !== undefined)
   @Trim()
   @IsString()
   @Length(2, 100)
   city?: string;
+  @ApiProperty({
+    type: () => Number,
+    required: false,
+    minimum: 0,
+    maximum: 100_000_000_000,
+  })
   @ValidateIf((_o, value: unknown) => value !== undefined)
   @QueryInteger()
   @IsInt()
   @Min(0)
   @Max(100_000_000_000)
   minPriceMinor?: number;
+  @ApiProperty({
+    type: () => Number,
+    required: false,
+    minimum: 0,
+    maximum: 100_000_000_000,
+  })
   @ValidateIf((_o, value: unknown) => value !== undefined)
   @QueryInteger()
   @IsInt()
   @Min(0)
   @Max(100_000_000_000)
   maxPriceMinor?: number;
-  @IsEnum(CatalogSort) @ValidPriceRange() sort: CatalogSort =
-    CatalogSort.NEWEST;
+  @ApiProperty({ enum: CatalogSort, required: false })
+  @IsEnum(CatalogSort)
+  @ValidPriceRange()
+  sort: CatalogSort = CatalogSort.NEWEST;
 }

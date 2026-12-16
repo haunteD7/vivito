@@ -1,0 +1,88 @@
+name: vivito
+
+x-backend: &backend
+  image: vivito:local
+  build: .
+  environment: &environment
+    NODE_ENV: production
+    PORT: 3000
+    DATABASE_URL: postgresql://vivito:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/vivito
+    JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+    JWT_ISSUER: ${JWT_ISSUER:-vivito}
+    JWT_AUDIENCE: ${JWT_AUDIENCE:-vivito-api}
+    JWT_ACCESS_TTL_SECONDS: ${JWT_ACCESS_TTL_SECONDS:-900}
+    REFRESH_TTL_SECONDS: ${REFRESH_TTL_SECONDS:-604800}
+    CORS_ORIGINS: ${CORS_ORIGINS:-}
+
+services:
+  db:
+    image: postgres:18.4-bookworm
+    environment:
+      POSTGRES_USER: vivito
+      POSTGRES_DB: vivito
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U vivito -d vivito']
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  migrate:
+    <<: *backend
+    command:
+      [
+        'node',
+        'node_modules/typeorm/cli.js',
+        'migration:run',
+        '-d',
+        'dist/database/data-source.js',
+      ]
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: 'no'
+
+  api:
+    <<: *backend
+    ports:
+      - '127.0.0.1:${PORT:-3000}:3000'
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    init: true
+    restart: unless-stopped
+
+  seed:
+    <<: *backend
+    command: ['node', 'dist/database/seeds/categories.js']
+    profiles: ['tools']
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: 'no'
+
+  create-admin:
+    <<: *backend
+    command: ['node', 'dist/database/commands/create-admin.js']
+    profiles: ['tools']
+    stdin_open: true
+    tty: true
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: 'no'
+
+  cleanup-sessions:
+    <<: *backend
+    command: ['node', 'dist/database/commands/cleanup-sessions.js']
+    profiles: ['tools']
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: 'no'
+
+volumes:
+  postgres-data:

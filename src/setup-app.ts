@@ -3,6 +3,7 @@ import type { INestApplication } from '@nestjs/common';
 import type { ValidationError } from 'class-validator';
 import type { ErrorDetailDto } from './common/dto/error-response.dto';
 import { ApiExceptionFilter } from './common/filters/api-exception.filter';
+import helmet from 'helmet';
 
 function validationDetails(
   errors: ValidationError[],
@@ -24,6 +25,7 @@ export function setupApp(
   app: INestApplication,
   corsOrigins: string[] = [],
 ): void {
+  app.use(helmet());
   app.setGlobalPrefix('api/v1');
   app.useGlobalPipes(
     new ValidationPipe({

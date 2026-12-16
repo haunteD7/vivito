@@ -1,5 +1,6 @@
 module.exports = {
   rootDir: '.',
+  modulePathIgnorePatterns: ['<rootDir>/.claude/worktrees/'],
   testMatch: ['<rootDir>/src/**/*.spec.ts'],
   transform: { '^.+\\.ts$': ['ts-jest', { tsconfig: 'tsconfig.json' }] },
   testEnvironment: 'node',
@@ -10,7 +11,8 @@ module.exports = {
     '!src/main.ts',
     '!src/**/*.module.ts',
     '!src/**/entities/*.ts',
-    '!src/**/*.repository.ts',
+    '!src/database/migrations/*.ts',
+    '!src/database/data-source.ts',
     '!src/config/*.config.ts',
   ],
   coverageDirectory: 'coverage/unit',

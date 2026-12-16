@@ -5,8 +5,8 @@
   "description": "Учебный REST API сервиса объявлений",
   "license": "UNLICENSED",
   "engines": {
-    "node": "24.24.x",
-    "npm": ">=11 <12"
+    "node": "26.15.x",
+    "npm": ">=12 <13"
   },
   "scripts": {
     "build": "nest build",
@@ -18,18 +18,31 @@
     "format:check": "prettier --check .",
     "typecheck": "tsc --noEmit",
     "test": "npm run test:unit",
-    "test:unit": "jest --config jest.config.cjs",
-    "test:e2e": "jest --config test/jest-e2e.json --runInBand",
-    "test:cov": "jest --config jest.config.cjs --coverage",
-    "test:all": "npm run test:unit && npm run test:e2e"
+    "test:unit": "node --experimental-vm-modules node_modules/jest/bin/jest.js --config jest.config.cjs",
+    "test:e2e": "node --experimental-vm-modules node_modules/jest/bin/jest.js --config test/jest-e2e.json --runInBand",
+    "test:cov": "node --experimental-vm-modules node_modules/jest/bin/jest.js --config jest.config.cjs --coverage",
+    "test:all": "npm run test:unit && npm run test:integration && npm run test:e2e",
+    "migration:run": "typeorm-ts-node-commonjs migration:run -d src/database/data-source.ts",
+    "migration:revert": "typeorm-ts-node-commonjs migration:revert -d src/database/data-source.ts",
+    "seed:categories": "ts-node src/database/seeds/categories.ts",
+    "test:integration": "node --experimental-vm-modules node_modules/jest/bin/jest.js --config test/jest-integration.json --runInBand",
+    "create-admin": "ts-node src/database/commands/create-admin.ts",
+    "sessions:cleanup": "ts-node src/database/commands/cleanup-sessions.ts"
   },
   "dependencies": {
     "@nestjs/common": "^11.1.0",
     "@nestjs/config": "^4.0.0",
     "@nestjs/core": "^11.1.0",
+    "@nestjs/jwt": "^11.0.2",
     "@nestjs/platform-express": "^11.1.0",
+    "@nestjs/swagger": "^11.4.8",
+    "@nestjs/throttler": "^6.8.0",
+    "@nestjs/typeorm": "^12.0.3",
+    "argon2": "^0.45.3",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.14.2",
+    "helmet": "^9.0.0",
+    "pg": "^8.23.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
     "typeorm": "^1.1.4"
@@ -38,6 +51,7 @@
     "@eslint/js": "^9.39.0",
     "@nestjs/cli": "^11.0.0",
     "@nestjs/testing": "^11.1.0",
+    "@testcontainers/postgresql": "^12.2.3",
     "@types/express": "^5.0.0",
     "@types/jest": "^30.0.0",
     "@types/node": "^24.0.0",
