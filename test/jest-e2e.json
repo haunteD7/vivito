@@ -1,0 +1,7 @@
+{
+  "rootDir": "..",
+  "testMatch": ["<rootDir>/test/e2e/**/*.e2e-spec.ts"],
+  "transform": { "^.+\\.ts$": ["ts-jest", { "tsconfig": "tsconfig.json" }] },
+  "testEnvironment": "node",
+  "clearMocks": true
+}
