@@ -1,7 +1,7 @@
 name: vivito
 
 x-backend: &backend
-  image: vivito:local
+  image: ${BACKEND_IMAGE:-vivito:local}
   build: .
   environment: &environment
     NODE_ENV: production
@@ -53,7 +53,30 @@ services:
       migrate:
         condition: service_completed_successfully
     init: true
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/api/v1/health', { signal: AbortSignal.timeout(2000) }).then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
     restart: unless-stopped
+
+  demo:
+    image: ${BACKEND_IMAGE:-vivito:local}
+    command: ['node', '/demo/demo.mjs']
+    environment:
+      DEMO_BASE_URL: http://api:3000
+    volumes:
+      - ./scripts/demo.mjs:/demo/demo.mjs:ro
+    profiles: ['tools']
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: 'no'
 
   seed:
     <<: *backend

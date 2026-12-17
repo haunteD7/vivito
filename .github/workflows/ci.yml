@@ -1,0 +1,69 @@
+name: Verify
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run format:check
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run test:cov
+      - run: npm run build
+      - run: npm audit --audit-level=low
+      - name: Save combined coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: combined-coverage
+          path: coverage/combined/
+          if-no-files-found: warn
+          retention-days: 7
+
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      COMPOSE_PROJECT_NAME: vivito-ci-${{ github.run_id }}-${{ github.run_attempt }}
+      BACKEND_IMAGE: vivito:ci-${{ github.run_id }}-${{ github.run_attempt }}
+      PORT: '3000'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Generate disposable configuration
+        shell: bash
+        run: |
+          umask 077
+          printf 'POSTGRES_PASSWORD=%s\nJWT_SECRET=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > .env
+      - name: Build image, migrate empty database and wait for API
+        run: docker compose up --build --wait --wait-timeout 180 api
+      - name: Seed twice (idempotent)
+        run: |
+          docker compose --profile tools run --rm seed
+          docker compose --profile tools run --rm seed
+      - name: Demonstrate real HTTP API
+        run: docker compose --profile tools run --rm demo
+      - name: Remove disposable containers and database
+        if: always()
+        run: docker compose --profile tools down --volumes --remove-orphans
